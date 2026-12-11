@@ -242,6 +242,41 @@ def test_merge_subcommand(deck, tmp_path):
     assert len(Presentation(out).slides._sldIdLst) == 4
 
 
+def test_inspect_finds_overflow_after_converting_font_points_to_pixels(tmp_path, monkeypatch):
+    from PIL import ImageDraw
+
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    from inventory import load_measure_font
+
+    text = "Sample Sample"
+    family = "Arial"
+    # Choose a width that fits at 18 px but wraps at the 96-DPI size of 24 px.
+    # Measuring with the same font lookup keeps the test independent of the host font.
+    draw = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    old_width = draw.textlength(text, font=load_measure_font(family, 18))
+    correct_font = load_measure_font(family, 24)
+    correct_width = draw.textlength(text, font=correct_font)
+    narrow_px = int((old_width + correct_width) / 2)
+    assert max(old_width, draw.textlength("Sample", font=correct_font)) < narrow_px < correct_width
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    for name, width_px, top in (("narrow", narrow_px, 1), ("wide", correct_width + 8, 2)):
+        shape = slide.shapes.add_textbox(Inches(1), Inches(top), Inches(width_px / 96), Inches(28 / 96))
+        shape.name = name
+        frame = shape.text_frame
+        frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+        run0 = frame.paragraphs[0].add_run()
+        run0.text, run0.font.name, run0.font.size = text, family, Pt(18)
+    pptx = tmp_path / "font-width.pptx"
+    prs.save(pptx)
+
+    entries = shapes_of(inspect(pptx, "--slide", "0"), 0)
+    by_name = {entry["name"]: entry for entry in entries.values()}
+    assert by_name["narrow"]["issues"]["frame_overflow_bottom"] > 0
+    assert "frame_overflow_bottom" not in by_name["wide"].get("issues", {})
+
+
 def test_fix_repairs_overflowing_text(deck, tmp_path):
     data = inspect(deck, "--slide", "0")
     sid = find_sid(data, 0, paragraphs="Hello World")

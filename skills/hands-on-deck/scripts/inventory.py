@@ -650,8 +650,9 @@ class ShapeData:
             # Load font for this paragraph (sized fallback when not installed —
             # a bare load_default() ignores size and breaks overflow detection)
             font_name = para_data.font_name or "Arial"
-            font_size = int(para_data.font_size or default_font_size)
-            font = load_measure_font(font_name, font_size)
+            font_size = para_data.font_size or default_font_size
+            # Pillow expects pixels, like the usable box dimensions at 96 DPI.
+            font = load_measure_font(font_name, max(1, round(font_size * 96 / 72)))
 
             # Wrap all lines in this paragraph
             all_wrapped_lines = []
